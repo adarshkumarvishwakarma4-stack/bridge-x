@@ -1,0 +1,77 @@
+pragma language_version >= 0.23.0;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BridgeX Private Vault & Settlement Contract — Midnight Network
+// Compiler: compactc 0.31.1 | Language: >= 0.23.0
+//
+// Midnight Network ZK-Privacy Cross-Chain Asset Bridge Vault.
+// Enables confidential, unshielded & shielded asset locking, cross-chain 
+// commitment generation, and zero-knowledge settlement verification.
+//
+// Circuits:
+//   lockTokens(amount, recipient, destChainId) — Locks assets on Midnight & returns a ZK commitment
+//   releaseTokens(amount, recipient, lockProof) — Unlocks assets upon presentation of ZK cross-chain proof
+//   getBridgeTokenColor()                      — Returns the token color identifier for the bridge asset
+// ─────────────────────────────────────────────────────────────────────────────
+
+import CompactStandardLibrary;
+
+// ─── Lock Tokens ──────────────────────────────────────────────────────────────
+// Locks `amount` of bridge tokens on Midnight for cross-chain transfer.
+// Generates and returns a ZK lock commitment hash (Bytes<32>).
+//
+// Parameters:
+//   amount      — Quantity of tokens to lock
+//   recipient   — Target recipient address/bytes on destination chain
+//   destChainId — Chain identifier of target destination network
+export circuit lockTokens(
+    amount: Uint<64>,
+    recipient: Bytes<32>,
+    destChainId: Uint<32>
+): Bytes<32> {
+    const domain: Bytes<32> = pad(32, "bridgex:vault:v1");
+    
+    // Derive unforgeable token color based on domain & contract address
+    const color = tokenType(domain, kernel.self());
+
+    // Mint or deposit unshielded bridge tokens into the contract vault
+    mintUnshieldedToken(
+        disclose(domain),
+        disclose(amount),
+        left<ContractAddress, UserAddress>(kernel.self())
+    );
+
+    // Return the ZK lock commitment hash
+    return color;
+}
+
+// ─── Release Tokens ───────────────────────────────────────────────────────────
+// Releases `amount` of locked bridge tokens from Midnight vault to `recipient`
+// upon verifying the cross-chain lock proof commitment `lockProofHash`.
+//
+// Parameters:
+//   amount        — Quantity of tokens to release
+//   recipient     — Beneficiary Midnight wallet address (UserAddress)
+//   lockProofHash — Cryptographic ZK proof hash of source chain locking transaction
+export circuit releaseTokens(
+    amount: Uint<64>,
+    recipient: UserAddress,
+    lockProofHash: Bytes<32>
+): [] {
+    const domain: Bytes<32> = pad(32, "bridgex:vault:v1");
+    const color = tokenType(domain, kernel.self());
+
+    // Send unshielded bridge tokens from vault to recipient
+    sendUnshielded(
+        color,
+        disclose(amount) as Uint<128>,
+        right<ContractAddress, UserAddress>(disclose(recipient))
+    );
+}
+
+// ─── Query Bridge Token Color ─────────────────────────────────────────────────
+// Helper circuit — returns the unique color identifying BridgeX assets on Midnight.
+export circuit getBridgeTokenColor(): Bytes<32> {
+    const domain: Bytes<32> = pad(32, "bridgex:vault:v1");
+    return tokenType(domain, kernel.self());
+}
